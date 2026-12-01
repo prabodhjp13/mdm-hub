@@ -1,0 +1,28 @@
+domain: product
+entity_key: src_record_id
+source_systems:
+  - {name: CBS,   table: bronze.cbs_product,   priority: 1, id_col: PRODUCT_CODE}
+  - {name: CARDS, table: bronze.cards_product, priority: 2, id_col: PROD_ID}
+attributes:
+  - {name: product_code, source_cols: {CARDS: PROD_ID}, standardise: [trim, upper]}
+  - {name: scheme_code,  standardise: [trim, upper]}
+  - {name: gl_code,      standardise: [trim, upper]}
+  - name: product_name
+    standardise: [upper, name_normalise, {lookup_map: product_synonyms.csv}]
+    derived_keys: [token_sort]
+blocking: {max_block_size: 200, keys: [[product_code], [gl_code], [product_name_tok]]}
+matching:
+  method: hybrid
+  deterministic_rules:
+    - {id: P01_CODE, confidence: 1.0, all: [{attr: product_code, cmp: exact}]}
+    - {id: P02_GL_NAME, confidence: 0.95, all: [{attr: gl_code, cmp: exact}, {attr: product_name, cmp: token_set_ratio, min: 0.85}]}
+  weighted:
+    comparisons:
+      - {attr: product_name, cmp: jaccard_ngram, params: {q: 3}, weight: 0.6}
+      - {attr: gl_code, cmp: exact_null_safe, weight: 0.4}
+  anti_rules: []
+  thresholds: {auto_match: 0.92, review_low: 0.80}
+clustering: {algorithm: connected_components, max_cluster_size: 10, min_edge_score: 0.8}
+golden_id: {name: PRODUCT_ID, prefix: PR, length: 8, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]

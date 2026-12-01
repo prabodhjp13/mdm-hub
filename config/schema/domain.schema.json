@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MDM domain config",
+  "type": "object",
+  "required": ["domain", "entity_key", "source_systems", "attributes", "blocking", "matching", "clustering", "golden_id", "survivorship"],
+  "properties": {
+    "domain": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "entity_key": {"type": "string"},
+    "source_systems": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "table", "priority", "id_col"],
+        "properties": {
+          "name": {"type": "string"}, "table": {"type": "string"},
+          "priority": {"type": "integer", "minimum": 1}, "id_col": {"type": "string"},
+          "updated_col": {"type": "string"}
+        }
+      }
+    },
+    "attributes": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "source_cols": {"type": "object", "additionalProperties": {"type": "string"}},
+          "derive": {"type": "string"},
+          "standardise": {"type": "array"},
+          "derived_keys": {"type": "array"},
+          "sensitive": {"type": "boolean"},
+          "dq": {"type": "boolean"}
+        }
+      }
+    },
+    "blocking": {
+      "type": "object", "required": ["keys"],
+      "properties": {
+        "max_block_size": {"type": "integer", "minimum": 2},
+        "keys": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
+      }
+    },
+    "matching": {
+      "type": "object", "required": ["method", "thresholds"],
+      "properties": {
+        "method": {"enum": ["deterministic", "weighted", "probabilistic", "ml", "hybrid"]},
+        "deterministic_rules": {"type": "array"},
+        "weighted": {"type": "object"},
+        "probabilistic": {"type": "object"},
+        "anti_rules": {"type": "array", "items": {"type": "object", "required": ["id", "when"]}},
+        "thresholds": {
+          "type": "object", "required": ["auto_match", "review_low"],
+          "properties": {
+            "auto_match": {"type": "number", "minimum": 0, "maximum": 1},
+            "review_low": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        }
+      }
+    },
+    "clustering": {
+      "type": "object",
+      "properties": {
+        "algorithm": {"enum": ["connected_components"]},
+        "max_cluster_size": {"type": "integer", "minimum": 2},
+        "min_edge_score": {"type": "number"},
+        "strong_id_attrs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "golden_id": {
+      "type": "object", "required": ["name", "prefix", "length"],
+      "properties": {
+        "name": {"type": "string"}, "series": {"type": "string"}, "prefix": {"type": "string"},
+        "length": {"type": "integer", "minimum": 4, "maximum": 18},
+        "check_digit": {"enum": ["luhn", "none"]},
+        "merge_survivor": {"enum": ["oldest", "largest_cluster", "source_priority"]}
+      }
+    },
+    "survivorship": {
+      "type": "object",
+      "properties": {"default": {"type": "array"}, "attributes": {"type": "object"}}
+    },
+    "relationships": {"type": "array"}
+  }
+}

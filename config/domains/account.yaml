@@ -1,0 +1,30 @@
+# Account: key = account number (+ source system via xref). Linked to UCIC, Product and Branch.
+domain: account
+entity_key: src_record_id
+source_systems:
+  - {name: CBS,   table: bronze.cbs_account,   priority: 1, id_col: ACCT_NO}
+  - {name: LOANS, table: bronze.loans_account, priority: 2, id_col: LOAN_ACCT}
+attributes:
+  - {name: account_no, standardise: [trim, upper, strip_separators]}
+  - {name: cust_ref, standardise: [trim], dq: false}
+  - {name: holder_role, standardise: [trim, upper], dq: false}
+  - {name: product_code, standardise: [trim, upper]}
+  - {name: branch_sol, standardise: [trim]}
+  - {name: status, standardise: [trim, upper], dq: false}
+blocking: {max_block_size: 20, keys: [[account_no]]}
+matching:
+  method: deterministic
+  deterministic_rules:
+    - {id: A01_ACCT_NO, confidence: 1.0, all: [{attr: account_no, cmp: exact}]}
+  anti_rules: []
+  thresholds: {auto_match: 0.95, review_low: 0.9}
+clustering: {algorithm: connected_components, max_cluster_size: 5, min_edge_score: 0.9}
+golden_id: {name: ACCOUNT_ID, prefix: AC, length: 10, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]
+relationships:
+  - {rel_type: ACCOUNT_HOLDER, attr: cust_ref, target_domain: customer_individual, target_system: CBS,
+     direction: target_to_self, rel_type_attr: holder_role}
+  - {rel_type: ACCOUNT_PRODUCT, attr: product_code, target_domain: product, match_attr: product_code,
+     direction: self_to_target}
+  - {rel_type: ACCOUNT_BRANCH, attr: branch_sol, target_domain: branch, match_attr: sol_id, direction: self_to_target}

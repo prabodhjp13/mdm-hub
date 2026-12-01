@@ -1,0 +1,30 @@
+domain: branch
+entity_key: src_record_id
+source_systems:
+  - {name: CBS,  table: bronze.cbs_branch,  priority: 1, id_col: IFSC}
+  - {name: HRMS, table: bronze.hrms_branch, priority: 2, id_col: BR_CODE}
+attributes:
+  - {name: ifsc, standardise: [trim, upper, {regex_validate: '[A-Z]{4}0[A-Z0-9]{6}'}]}
+  - {name: sol_id, standardise: [trim]}
+  - {name: micr, standardise: [trim, digits_only, {regex_validate: '[0-9]{9}'}]}
+  - {name: branch_name, standardise: [upper, name_normalise, {lookup_map: city_synonyms.csv}], derived_keys: [token_sort]}
+  - {name: address, standardise: [address_parse]}
+  - {name: lat_lon, dq: false}
+blocking: {max_block_size: 100, keys: [[ifsc], [sol_id], [micr]]}
+matching:
+  method: hybrid
+  deterministic_rules:
+    - {id: B01_IFSC, confidence: 1.0, all: [{attr: ifsc, cmp: exact}]}
+    - {id: B02_SOL_NAME, confidence: 0.96, all: [{attr: sol_id, cmp: exact}, {attr: branch_name, cmp: token_set_ratio, min: 0.7}]}
+  weighted:
+    comparisons:
+      - {attr: branch_name, cmp: token_set_ratio, weight: 0.4}
+      - {attr: lat_lon, cmp: geo_distance_km, params: {max_km: 1.0}, weight: 0.4}
+      - {attr: sol_id, cmp: exact_null_safe, weight: 0.2}
+  anti_rules:
+    - {id: X01_IFSC_CONFLICT, when: "a.ifsc IS NOT NULL AND b.ifsc IS NOT NULL AND a.ifsc <> b.ifsc"}
+  thresholds: {auto_match: 0.92, review_low: 0.8}
+clustering: {algorithm: connected_components, max_cluster_size: 5, min_edge_score: 0.8, strong_id_attrs: [ifsc]}
+golden_id: {name: BRANCH_ID, prefix: BR, length: 8, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]

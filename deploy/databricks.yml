@@ -1,0 +1,43 @@
+# Databricks Asset Bundle skeleton. NOT deployed or tested from this build – the local engine is pandas-based,
+# so on Databricks this wraps the same jobs on a single large driver (fine to ~1-2M records per domain).
+# The 100M-record target needs the PySpark port of the stage functions (see README "Scaling to 100M").
+bundle:
+  name: mdm-hub
+
+resources:
+  jobs:
+    mdm_full:
+      name: mdm-full-${var.domain}
+      tasks:
+        - task_key: run_full
+          spark_python_task:
+            python_file: ../jobs/run_full.py
+            parameters: ["--domain", "${var.domain}"]
+          libraries:
+            - pypi: {package: pandas}
+            - pypi: {package: pyarrow}
+            - pypi: {package: pyyaml}
+            - pypi: {package: rapidfuzz}
+            - pypi: {package: jsonschema}
+          new_cluster:
+            spark_version: 15.4.x-scala2.12
+            node_type_id: Standard_E16ds_v5
+            num_workers: 0
+    mdm_incremental:
+      name: mdm-incremental-${var.domain}
+      schedule: {quartz_cron_expression: "0 30 2 * * ?", timezone_id: Asia/Kolkata}
+      tasks:
+        - task_key: run_incremental
+          spark_python_task:
+            python_file: ../jobs/run_incremental.py
+            parameters: ["--domain", "${var.domain}"]
+          new_cluster:
+            spark_version: 15.4.x-scala2.12
+            node_type_id: Standard_E16ds_v5
+            num_workers: 0
+
+variables:
+  domain: {default: customer_individual}
+
+targets:
+  dev: {default: true}

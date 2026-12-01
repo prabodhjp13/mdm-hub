@@ -1,0 +1,36 @@
+# Customer – Non-Individual. Shares the UCIC series (series: UCIC); set a different series to separate it.
+domain: customer_non_individual
+entity_key: src_record_id
+source_systems:
+  - {name: CBS, table: bronze.cbs_corporate, priority: 1, id_col: CUST_ID}
+  - {name: LOS, table: bronze.los_corporate, priority: 2, id_col: APPLICANT_ID}
+attributes:
+  - {name: pan,  standardise: [trim, upper, {regex_validate: '[A-Z]{5}[0-9]{4}[A-Z]'}], sensitive: true}
+  - {name: gstin, standardise: [trim, upper, {regex_validate: '[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]'}, {checksum_validate: gstin}]}
+  - {name: cin,  standardise: [trim, upper, {regex_validate: '[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}'}]}
+  - name: legal_name
+    standardise: [upper, name_normalise, {lookup_map: legal_suffixes.csv}, collapse_spaces]
+    derived_keys: [phonetic, token_sort]
+blocking:
+  max_block_size: 500
+  keys: [[pan], [gstin], [cin], [legal_name_phon]]
+matching:
+  method: hybrid
+  deterministic_rules:
+    - {id: N01_CIN,  confidence: 1.00, all: [{attr: cin, cmp: exact}]}
+    - {id: N02_PAN_NAME, confidence: 0.98, all: [{attr: pan, cmp: exact}, {attr: legal_name, cmp: token_set_ratio, min: 0.80}]}
+    - {id: N03_GSTIN, confidence: 0.96, all: [{attr: gstin, cmp: exact}]}
+  weighted:
+    comparisons:
+      - {attr: legal_name, cmp: token_set_ratio, weight: 0.7}
+      - {attr: pan, cmp: exact_null_safe, weight: 0.3}
+  anti_rules:
+    - {id: X01_CIN_CONFLICT,   when: "a.cin IS NOT NULL AND b.cin IS NOT NULL AND a.cin <> b.cin"}
+    - {id: X02_GSTIN_CONFLICT, when: "a.gstin IS NOT NULL AND b.gstin IS NOT NULL AND a.gstin <> b.gstin"}
+  thresholds: {auto_match: 0.92, review_low: 0.80}
+clustering: {algorithm: connected_components, max_cluster_size: 20, min_edge_score: 0.85, strong_id_attrs: [cin]}
+golden_id: {name: UCIC, series: UCIC, prefix: UC, length: 12, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]
+  attributes:
+    legal_name: [source_priority, most_complete]

@@ -1,0 +1,25 @@
+domain: employee
+entity_key: src_record_id
+source_systems:
+  - {name: HRMS, table: bronze.hrms_employee, priority: 1, id_col: EMP_ID}
+  - {name: CRM,  table: bronze.crm_employee,  priority: 2, id_col: RM_ID}
+attributes:
+  - {name: emp_id, standardise: [trim, upper]}
+  - {name: email, standardise: [email_normalise]}
+  - {name: full_name, standardise: [upper, name_normalise], derived_keys: [phonetic]}
+blocking: {max_block_size: 50, keys: [[emp_id], [email], [full_name_phon]]}
+matching:
+  method: hybrid
+  deterministic_rules:
+    - {id: E01_EMPID, confidence: 1.0, all: [{attr: emp_id, cmp: exact}]}
+    - {id: E02_EMAIL_NAME, confidence: 0.97, all: [{attr: email, cmp: exact}, {attr: full_name, cmp: jaro_winkler, min: 0.8}]}
+  weighted:
+    comparisons:
+      - {attr: full_name, cmp: jaro_winkler, weight: 0.7}
+      - {attr: email, cmp: exact_null_safe, weight: 0.3}
+  anti_rules: []
+  thresholds: {auto_match: 0.93, review_low: 0.85}
+clustering: {algorithm: connected_components, max_cluster_size: 5, min_edge_score: 0.85}
+golden_id: {name: EMPLOYEE_ID, prefix: EM, length: 8, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]

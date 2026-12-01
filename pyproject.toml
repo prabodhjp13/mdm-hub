@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mdm-hub"
+version = "0.1.0"
+description = "Configurable multi-domain MDM engine (UCIC / golden record) for banking"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2,<3", "pyarrow", "pyyaml", "rapidfuzz", "jsonschema", "numpy"]
+
+[project.optional-dependencies]
+app = ["streamlit>=1.35"]
+api = ["fastapi", "uvicorn", "httpx"]
+dev = ["pytest", "pytest-cov", "ruff", "black"]
+spark = ["pyspark>=3.5", "delta-spark", "graphframes"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+[tool.black]
+line-length = 120

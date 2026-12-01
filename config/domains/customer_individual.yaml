@@ -1,0 +1,132 @@
+# Customer – Individual. Generates the UCIC.
+domain: customer_individual
+entity_key: src_record_id
+source_systems:
+  - {name: CKYC,    table: bronze.ckyc_customer,  priority: 1, id_col: CKYC_NO}
+  - {name: CBS,     table: bronze.cbs_customer,   priority: 2, id_col: CUST_ID}
+  - {name: LOS,     table: bronze.los_applicant,  priority: 3, id_col: APPLICANT_ID}
+  - {name: CARDS,   table: bronze.cards_customer, priority: 4, id_col: CARD_CUST_ID}
+  - {name: DIGITAL, table: bronze.digital_user,   priority: 5, id_col: USER_ID}
+
+attributes:
+  - name: pan
+    source_cols: {CBS: PAN_NO}
+    standardise: [trim, upper, {regex_validate: '[A-Z]{5}[0-9]{4}[A-Z]'}]
+    sensitive: true
+  - name: aadhaar_token
+    source_cols: {CBS: AADHAAR_REF, CKYC: AADHAAR_REF}
+    standardise: [trim, strip_control_chars, digits_only, {checksum_validate: verhoeff}, hash_token]
+    sensitive: true
+  - name: ckyc_no
+    source_cols: {CKYC: CKYC_NO, CBS: CKYC_NO}
+    standardise: [trim, {regex_validate: '[0-9]{14}'}]
+  - name: mobile
+    source_cols: {CBS: MOBILE_NO}
+    standardise: [phone_normalise]
+  - name: email
+    standardise: [email_normalise]
+  - name: full_name
+    derive: "concat_ws(' ', FIRST_NAME, MIDDLE_NAME, LAST_NAME)"
+    standardise: [upper, name_normalise]
+    derived_keys: [phonetic, token_sort]
+  - name: dob
+    standardise: [date_normalise]
+  - name: gender
+    standardise: [trim, upper, {regex_validate: '[MF]'}]
+  - name: address
+    standardise: [address_parse]
+  - name: pin
+    standardise: [trim, {regex_validate: '[1-9][0-9]{5}'}]
+  - name: kyc_verified
+    dq: false
+
+blocking:
+  max_block_size: 1000
+  keys:
+    - [pan]
+    - [aadhaar_token]
+    - [ckyc_no]
+    - [mobile]
+    - [email]
+    - [dob, full_name_phon_first3]
+    - [pin, full_name_phon]
+
+matching:
+  method: hybrid            # deterministic | weighted | probabilistic | ml | hybrid
+  deterministic_rules:      # ordered; first hit wins
+    - id: D01_CKYC
+      confidence: 1.00
+      all: [{attr: ckyc_no, cmp: exact}]
+    - id: D02_PAN_NAME_DOB
+      confidence: 0.99
+      all: [{attr: pan, cmp: exact},
+            {attr: full_name_tok, cmp: jaro_winkler, min: 0.85},
+            {attr: dob, cmp: exact}]
+    - id: D03_AADHAAR_NAME
+      confidence: 0.97
+      all: [{attr: aadhaar_token, cmp: exact},
+            {attr: full_name, cmp: token_set_ratio, min: 0.85}]
+    - id: D04_MOBILE_NAME_DOB
+      confidence: 0.93
+      all: [{attr: mobile, cmp: exact_null_safe},
+            {attr: full_name_tok, cmp: jaro_winkler, min: 0.92},
+            {attr: dob, cmp: date_tolerance, params: {allow_dm_swap: true}}]
+    - id: D05_PAN_DOB            # same PAN and DOB, name too different/abbreviated for D02
+      confidence: 0.95
+      all: [{attr: pan, cmp: exact},
+            {attr: dob, cmp: date_tolerance, params: {allow_dm_swap: true}}]
+    - id: D06_NAME_DOB_ADDRESS   # no IDs in common, but name + DOB + address agree
+      confidence: 0.93
+      all: [{attr: full_name_tok, cmp: jaro_winkler, min: 0.95},
+            {attr: dob, cmp: exact},
+            {attr: address, cmp: token_set_ratio, min: 0.90}]
+    - id: D07_PAN_MOBILE         # shared PAN + shared mobile (DOB/name missing or abbreviated)
+      confidence: 0.94
+      all: [{attr: pan, cmp: exact},
+            {attr: mobile, cmp: exact_null_safe}]
+    - id: D08_PAN_NAME           # shared PAN + similar name; DOB missing on one side
+      confidence: 0.93
+      all: [{attr: pan, cmp: exact},
+            {attr: full_name_tok, cmp: jaro_winkler, min: 0.85}]
+  weighted:
+    comparisons:
+      - {attr: full_name_tok, cmp: jaro_winkler, weight: 0.30}
+      - {attr: dob,       cmp: date_tolerance, params: {days: 0, allow_dm_swap: true}, weight: 0.25}
+      - {attr: mobile,    cmp: exact_null_safe, weight: 0.20}
+      - {attr: pin,       cmp: exact_null_safe, weight: 0.10}
+      - {attr: address,   cmp: token_set_ratio, weight: 0.15}
+  probabilistic:
+    engine: splink
+    em_training_blocks: [[dob], [pin]]
+  anti_rules:
+    - {id: X01_PAN_CONFLICT, when: "a.pan IS NOT NULL AND b.pan IS NOT NULL AND a.pan <> b.pan"}
+    - {id: X02_DOB_GAP,      when: "abs(year(a.dob) - year(b.dob)) > 2"}
+    - {id: X03_GENDER,       when: "a.gender IS NOT NULL AND b.gender IS NOT NULL AND a.gender <> b.gender"}
+  thresholds: {auto_match: 0.92, review_low: 0.75}
+
+clustering:
+  algorithm: connected_components
+  max_cluster_size: 50
+  min_edge_score: 0.80
+  strong_id_attrs: [pan]    # two different valid PANs never share a cluster
+
+golden_id:
+  name: UCIC
+  prefix: UC
+  length: 12
+  check_digit: luhn
+  merge_survivor: oldest    # oldest | largest_cluster | source_priority
+
+steward:
+  sla_hours: 48
+
+survivorship:
+  default: [source_priority, most_recent]
+  attributes:
+    full_name:   [{highest_quality: kyc_verified}, source_priority, most_complete]
+    dob:         [{highest_quality: kyc_verified}, most_frequent]
+    mobile:      [most_recent, most_frequent]
+    email:       [most_recent]
+    address:     [source_priority, most_complete]
+    all_mobiles: {from: mobile, rules: [aggregate_list]}
+    all_emails:  {from: email,  rules: [aggregate_list]}

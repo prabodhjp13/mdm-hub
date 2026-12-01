@@ -1,0 +1,27 @@
+domain: counterparty
+entity_key: src_record_id
+source_systems:
+  - {name: PAYMENTS, table: bronze.payments_counterparty, priority: 1, id_col: PAY_ID}
+  - {name: TRADE,    table: bronze.trade_counterparty,    priority: 2, id_col: TRADE_ID}
+attributes:
+  - name: acct_ifsc
+    derive: "concat_ws('|', ACCOUNT_NO, IFSC)"
+    standardise: [trim, upper]
+  - {name: vpa, standardise: [trim, lower]}
+  - {name: beneficiary_name, standardise: [upper, name_normalise], derived_keys: [phonetic]}
+blocking: {max_block_size: 100, keys: [[acct_ifsc], [vpa]]}
+matching:
+  method: hybrid
+  deterministic_rules:
+    - {id: C01_ACCT_IFSC, confidence: 0.98, all: [{attr: acct_ifsc, cmp: exact}, {attr: beneficiary_name, cmp: jaro_winkler, min: 0.8}]}
+    - {id: C02_VPA, confidence: 0.95, all: [{attr: vpa, cmp: exact}]}
+  weighted:
+    comparisons:
+      - {attr: beneficiary_name, cmp: jaro_winkler, weight: 0.5}
+      - {attr: acct_ifsc, cmp: exact_null_safe, weight: 0.5}
+  anti_rules: []
+  thresholds: {auto_match: 0.93, review_low: 0.8}
+clustering: {algorithm: connected_components, max_cluster_size: 10, min_edge_score: 0.85}
+golden_id: {name: COUNTERPARTY_ID, prefix: CP, length: 10, check_digit: luhn, merge_survivor: oldest}
+survivorship:
+  default: [source_priority, most_recent]

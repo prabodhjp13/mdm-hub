@@ -3,8 +3,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-data/
 .env
 .claude/settings.local.json
 project.old
 *.bak
+data/spark_*_output.txt
